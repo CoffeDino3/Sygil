@@ -42,6 +42,7 @@ public static class SigilCasts
         Vector2 p = PosOf(c);
         int i = EnemyView.Nearest(p, s.def.range);
         if (i < 0) return false;
+        Focus(EnemyView.Pos[i]);
         FireFan(p, EnemyView.Pos[i] - p, c.CountOf(s), 9f, BaseShot(c, s));
         return true;
     }
@@ -50,7 +51,9 @@ public static class SigilCasts
         Vector2 p = PosOf(c);
         int i = EnemyView.Nearest(p, s.def.range);
         if (i < 0) return false;
+        Focus(EnemyView.Pos[i]);
         ShotSpec spec = BaseShot(c, s);
+        spec.homing = 0f; spec.splits = 0;
         spec.motion = ShotMotion.Boomerang;
         spec.pierce = 99;
         spec.outTime = s.def.duration * 0.45f;
@@ -62,29 +65,37 @@ public static class SigilCasts
     static bool Comet(SigilCaster c, SigilInstance s)
     {
         Vector2 p = PosOf(c);
-        int i = EnemyView.RandomIn(p, s.def.range);
-        if (i < 0) return false;
-        Vector2 aim = EnemyView.Pos[i];
-        const float height = 7.5f;
-        float fall = height / s.def.speed;
-        float blast = c.RadiusOf(s);
-        float dmg = c.DamageOf(s);
-        ShotSpec spec = BaseShot(c, s);
-        spec.motion = ShotMotion.Comet; spec.round = true; spec.aim = aim;
-        spec.damage = 0f; spec.lifetime = fall + 1f;
-        spec.burstRadius = blast; spec.burstDamage = dmg;
-        spec.craterLife = s.def.duration; spec.craterTick = 0.35f; spec.craterDamage = dmg * 0.2f;
-        ShotSystem.Instance.Fire(aim + Vector2.up * height, Vector2.down, spec);
-        ZoneSystem.Instance.Spawn(new ZoneSpec
+        bool any = false;
+        int n = c.CountOf(s);
+        for (int k = 0; k < n; k++)
         {
-            style = ZoneStyle.Area,
-            source = (SigilKind)(-1),
-            pos = aim,
-            color = s.def.color,
-            radius = blast,
-            life = fall
-        });
-        return true;
+            int i = EnemyView.RandomIn(p, s.def.range);
+            if (i < 0) break;
+            Vector2 aim = EnemyView.Pos[i];
+            Focus(aim);
+            const float height = 7.5f;
+            float fall = height / s.def.speed;
+            float blast = c.RadiusOf(s);
+            float dmg = c.DamageOf(s);
+            ShotSpec spec = BaseShot(c, s);
+            spec.homing = 0f; spec.splits = 0;
+            spec.motion = ShotMotion.Comet; spec.round = true; spec.aim = aim;
+            spec.damage = 0f; spec.lifetime = fall + 1f;
+            spec.burstRadius = blast; spec.burstDamage = dmg;
+            spec.craterLife = s.def.duration; spec.craterTick = 0.35f; spec.craterDamage = dmg * 0.2f;
+            ShotSystem.Instance.Fire(aim + Vector2.up * height, Vector2.down, spec);
+            ZoneSystem.Instance.Spawn(new ZoneSpec
+            {
+                style = ZoneStyle.Area,
+                source = (SigilKind)(-1),
+                pos = aim,
+                color = s.def.color,
+                radius = blast,
+                life = fall
+            });
+            any = true;
+        }
+        return any;
     }
     static bool Lance(SigilCaster c, SigilInstance s)
     {
@@ -92,8 +103,9 @@ public static class SigilCasts
         if (EnemyView.Nearest(p, s.def.range) < 0) return false;
         Vector2 dir = c.Mover != null ? c.Mover.FacingDir : Vector2.up;
         ShotSpec spec = BaseShot(c, s);
+        spec.homing = 0f; spec.splits = 0;
         spec.motion = ShotMotion.Lance;
-        spec.length = 1.5f;
+        spec.length = 1.5f * s.def.reach * c.AreaMultiplier;
         spec.speed = 0f;
         spec.pierce = 999;
         spec.radius = 0.35f;
@@ -143,7 +155,7 @@ public static class SigilCasts
             tickDamage = c.DamageOf(s),
             sweepFrom = s.flip ? a - 85f : a + 85f,
             sweepTo = s.flip ? a + 85f : a - 85f,
-            sweepReach = 2.1f,
+            sweepReach = 2.1f * s.def.reach * c.AreaMultiplier,
             sweepWidth = 85f
         });
         return true;
@@ -165,7 +177,7 @@ public static class SigilCasts
             life = s.def.duration,
             hitOnce = true,
             tickDamage = c.DamageOf(s),
-            push = 7.5f
+            push = 7.5f * s.def.knock
         });
         return true;
     }
@@ -173,66 +185,85 @@ public static class SigilCasts
 
     private static bool Rift(SigilCaster c, SigilInstance s)
     {
-        if (ZoneSystem.Instance.Count(SigilKind.Rift) >= LagCap) return false;
-        int i = EnemyView.RandomIn(PosOf(c), s.def.range);
-        if (i < 0) return false;
-        ZoneSystem.Instance.Spawn(new ZoneSpec
+        bool any = false;
+        int n = c.CountOf(s);
+        for (int k = 0; k < n; k++)
         {
-            style = ZoneStyle.Rift,
-            source = SigilKind.Rift,
-            pos = EnemyView.Pos[i],
-            color = s.def.color,
-            radius = c.RadiusOf(s),
-            life = s.def.duration,
-            tickEvery = 0.25f,
-            tickDamage = c.DamageOf(s)
-        });
-        return true;
+            if (ZoneSystem.Instance.Count(SigilKind.Rift) >= LagCap) break;
+            int i = EnemyView.RandomIn(PosOf(c), s.def.range);
+            if (i < 0) break;
+            Focus(EnemyView.Pos[i]);
+            ZoneSystem.Instance.Spawn(new ZoneSpec
+            {
+                style = ZoneStyle.Rift,
+                source = SigilKind.Rift,
+                pos = EnemyView.Pos[i],
+                color = s.def.color,
+                radius = c.RadiusOf(s),
+                life = s.def.duration,
+                tickEvery = 0.25f,
+                tickDamage = c.DamageOf(s)
+            });
+            any = true;
+        }
+        return any;
     }
-
     static bool Seed(SigilCaster c, SigilInstance s)
     {
-        if (ZoneSystem.Instance.Count(SigilKind.Seed) >= LagCap) return false;
-        int i = EnemyView.RandomIn(PosOf(c), s.def.range);
-        if (i < 0) return false;
-        float blast = c.RadiusOf(s);
-        return ZoneSystem.Instance.TrySpawn(new ZoneSpec
+        bool any = false;
+        int n = c.CountOf(s);
+        for (int k = 0; k < n; k++)
         {
-            style = ZoneStyle.Seed,
-            source = SigilKind.Seed,
-            pos = PosOf(c),
-            color = s.def.color,
-            radius = 0.12f,
-            life = s.def.duration,
-            seedTarget = EnemyView.List[i],
-            seedSpeed = s.def.speed,
-            seedRange = s.def.range,
-            seedFlightLife = SeedFlightLife,
-            burstDamage = c.DamageOf(s),
-            burstRadius = blast
-        });
+            if (ZoneSystem.Instance.Count(SigilKind.Seed) >= LagCap) break;
+            int i = EnemyView.RandomIn(PosOf(c), s.def.range);
+            if (i < 0) break;
+            float blast = c.RadiusOf(s);
+            Focus(EnemyView.Pos[i]);
+            bool ok = ZoneSystem.Instance.TrySpawn(new ZoneSpec
+            {
+                style = ZoneStyle.Seed,
+                source = SigilKind.Seed,
+                pos = PosOf(c),
+                color = s.def.color,
+                radius = 0.12f,
+                life = s.def.duration,
+                seedTarget = EnemyView.List[i],
+                seedSpeed = s.def.speed,
+                seedRange = s.def.range,
+                seedFlightLife = SeedFlightLife,
+                burstDamage = c.DamageOf(s),
+                burstRadius = blast
+            });
+            any |= ok;
+        }
+        return any;
     }
-
     static bool Snare(SigilCaster c, SigilInstance s)
     {
-        if (ZoneSystem.Instance.Count(SigilKind.Snare) >= LagCap) return false;
-        int i = EnemyView.RandomIn(PosOf(c), s.def.range);
-        if (i < 0) return false;
-        ZoneSystem.Instance.Spawn(new ZoneSpec
+        bool any = false;
+        int n = c.CountOf(s);
+        for (int k = 0; k < n; k++)
         {
-            style = ZoneStyle.Area,
-            source = SigilKind.Snare,
-            pos = EnemyView.Pos[i],
-            color = s.def.color,
-            radius = c.RadiusOf(s),
-            life = s.def.duration,
-            slow = 0.6f,
-            tickEvery = 0.5f,
-            tickDamage = c.DamageOf(s)
-        });
-        return true;
+            if (ZoneSystem.Instance.Count(SigilKind.Snare) >= LagCap) break;
+            int i = EnemyView.RandomIn(PosOf(c), s.def.range);
+            if (i < 0) break;
+            Focus(EnemyView.Pos[i]);
+            ZoneSystem.Instance.Spawn(new ZoneSpec
+            {
+                style = ZoneStyle.Area,
+                source = SigilKind.Snare,
+                pos = EnemyView.Pos[i],
+                color = s.def.color,
+                radius = c.RadiusOf(s),
+                life = s.def.duration,
+                slow = 0.6f,
+                tickEvery = 0.5f,
+                tickDamage = c.DamageOf(s)
+            });
+            any = true;
+        }
+        return any;
     }
-
     static bool Ward(SigilCaster c, SigilInstance s)
     {
         if (ZoneSystem.Instance.Count(SigilKind.Ward) >= LagCap) return false;
@@ -250,28 +281,34 @@ public static class SigilCasts
             life = s.def.duration,
             burstDamage = c.DamageOf(s),
             burstRadius = rad * 1.8f,
-            push = 15f
+            push = 15f * s.def.knock
         });
         return true;
     }
     private static bool Storm(SigilCaster c, SigilInstance s)
     {
-        if (ZoneSystem.Instance.Count(SigilKind.Storm) >= LagCap) return false;
-        Vector2 offset = Random.insideUnitCircle.normalized * Random.Range(3f, 5f);
-        ZoneSystem.Instance.Spawn(new ZoneSpec
+        bool any = false;
+        int n = c.CountOf(s);
+        for (int k = 0; k < n; k++)
         {
-            style = ZoneStyle.Cloud,
-            source = SigilKind.Storm,
-            pos = PosOf(c) + offset,
-            color = s.def.color,
-            radius = c.RadiusOf(s),
-            life = s.def.duration,
-            drift = Random.insideUnitCircle.normalized * 1.2f,
-            strikeEvery = 0.45f,
-            strikeDamage = c.DamageOf(s),
-            strikeRadius = 1.1f
-        });
-        return true;
+            if (ZoneSystem.Instance.Count(SigilKind.Storm) >= LagCap) break;
+            Vector2 offset = Random.insideUnitCircle.normalized * Random.Range(3f, 5f);
+            ZoneSystem.Instance.Spawn(new ZoneSpec
+            {
+                style = ZoneStyle.Cloud,
+                source = SigilKind.Storm,
+                pos = PosOf(c) + offset,
+                color = s.def.color,
+                radius = c.RadiusOf(s),
+                life = s.def.duration,
+                drift = Random.insideUnitCircle.normalized * 1.2f,
+                strikeEvery = 0.45f / s.def.fireRate,
+                strikeDamage = c.DamageOf(s),
+                strikeRadius = 1.1f * s.def.reach
+            });
+            any = true;
+        }
+        return any;
     }
     static bool Mine(SigilCaster c, SigilInstance s)
     {
@@ -315,7 +352,7 @@ public static class SigilCasts
                 orbitRadius = 1.6f,
                 orbitSpeed = 115f * dirSign,
                 orbitAngle = startAngle + i * 360f / n,
-                shootEvery = 0.95f,
+                shootEvery = 0.95f / s.def.fireRate,
                 shootRange = s.def.range,
                 shot = shot
             });
@@ -325,62 +362,77 @@ public static class SigilCasts
 
     static bool Totem(SigilCaster c, SigilInstance s)
     {
-        if (ZoneSystem.Instance.Count(SigilKind.Totem) >= c.CountOf(s)) return false;
-        ZoneSystem.Instance.Spawn(new ZoneSpec
+        if (ZoneSystem.Instance.Count(SigilKind.Totem) >= LagCap) return false;
+        ShotSpec shot = BaseShot(c, s);
+        int n = c.CountOf(s);
+        for (int i = 0; i < n; i++)
         {
-            style = ZoneStyle.Totem,
-            source = SigilKind.Totem,
-            pos = PosOf(c) + Random.insideUnitCircle * 1.5f,
-            color = s.def.color,
-            radius = 0.45f,
-            life = s.def.duration,
-            shootEvery = 0.85f,
-            shootRange = s.def.range,
-            shot = BaseShot(c, s)
-        });
+            ZoneSystem.Instance.Spawn(new ZoneSpec
+            {
+                style = ZoneStyle.Totem,
+                source = SigilKind.Totem,
+                pos = PosOf(c) + Random.insideUnitCircle * 1.5f,
+                color = s.def.color,
+                radius = 0.45f,
+                life = s.def.duration,
+                shootEvery = 0.85f / s.def.fireRate,
+                shootRange = s.def.range,
+                shot = shot
+            });
+        }
         return true;
     }
     static bool Veil(SigilCaster c, SigilInstance s)
     {
         Vector2 p = PosOf(c);
         if (EnemyView.Nearest(p, 7f) < 0) return false;
-        if (ZoneSystem.Instance.Count(SigilKind.Veil) >= LagCap) return false;
-        ZoneSystem.Instance.Spawn(new ZoneSpec
+        bool any = false;
+        int n = c.CountOf(s);
+        for (int k = 0; k < n; k++)
         {
-            style = ZoneStyle.Decoy,
-            source = SigilKind.Veil,
-            pos = p + Random.insideUnitCircle * 2.2f,
-            color = s.def.color,
-            radius = 0.5f,
-            life = s.def.duration,
-            decoy = true
-        });
-        return true;
+            if (ZoneSystem.Instance.Count(SigilKind.Veil) >= LagCap) break;
+            ZoneSystem.Instance.Spawn(new ZoneSpec
+            {
+                style = ZoneStyle.Decoy,
+                source = SigilKind.Veil,
+                pos = p + Random.insideUnitCircle * 2.2f,
+                color = s.def.color,
+                radius = 0.5f,
+                life = s.def.duration,
+                decoy = true
+            });
+            any = true;
+        }
+        return any;
     }
-
     private static bool Tether(SigilCaster c, SigilInstance s)
     {
-        if (ZoneSystem.Instance.Count(SigilKind.Tether) >= LagCap) return false;
-        int a = NearestUnlinked(PosOf(c), s.def.range, -1);
-        if (a < 0) return false;
-        int b = NearestUnlinked(EnemyView.Pos[a], s.def.radius, a);
-        if (b < 0) return false;
-        ZoneSystem.Instance.Spawn(new ZoneSpec
+        bool any = false;
+        int n = c.CountOf(s);
+        for (int k = 0; k < n; k++)
         {
-            style = ZoneStyle.Tether,
-            source = SigilKind.Tether,
-            pos = (EnemyView.Pos[a] + EnemyView.Pos[b]) * 0.5f,
-            color = s.def.color,
-            radius = 0.5f,
-            life = s.def.duration,
-            tickEvery = 0.5f,
-            tickDamage = c.DamageOf(s),
-            linkA = EnemyView.List[a],
-            linkB = EnemyView.List[b]
-        });
-        return true;
+            if (ZoneSystem.Instance.Count(SigilKind.Tether) >= LagCap) break;
+            int a = NearestUnlinked(PosOf(c), s.def.range, -1);
+            if (a < 0) break;
+            int b = NearestUnlinked(EnemyView.Pos[a], s.def.radius, a);
+            if (b < 0) break;
+            ZoneSystem.Instance.Spawn(new ZoneSpec
+            {
+                style = ZoneStyle.Tether,
+                source = SigilKind.Tether,
+                pos = (EnemyView.Pos[a] + EnemyView.Pos[b]) * 0.5f,
+                color = s.def.color,
+                radius = 0.5f,
+                life = s.def.duration,
+                tickEvery = 0.5f,
+                tickDamage = c.DamageOf(s),
+                linkA = EnemyView.List[a],
+                linkB = EnemyView.List[b]
+            });
+            any = true;
+        }
+        return any;
     }
-
     static bool MagicCircle(SigilCaster c, SigilInstance s)
     {
         if (ZoneSystem.Instance.Count(SigilKind.MagicCircle) >= LagCap) return false;
@@ -426,7 +478,17 @@ public static class SigilCasts
         }
         return true;
     }
-    static Vector2 PosOf(SigilCaster c) => c.transform.position;
+    static Vector2 PosOf(SigilCaster c)
+    {
+        CastCtx x = CastCtx.Current;
+        return (x != null && x.hasOrigin) ? x.origin : (Vector2)c.transform.position;
+    }
+    static void Focus(Vector2 pos)
+    {
+        CastCtx x = CastCtx.Current;
+        if (x == null || x.hasFocus) return;
+        x.focus = pos; x.hasFocus = true;
+    }
     static Vector2 FromAngle(float deg)
     { float r = deg * Mathf.Deg2Rad; return new Vector2(Mathf.Cos(r), Mathf.Sin(r)); }
     static Vector2 Rotate(Vector2 v, float deg)
@@ -434,19 +496,52 @@ public static class SigilCasts
     static ShotSpec BaseShot(SigilCaster c, SigilInstance s)
     {
         SigilDef d = s.def;
-        return new ShotSpec
+        ShotSpec spec = new ShotSpec
         {
             source = d.kind,
             damage = c.DamageOf(s),
-            speed = d.speed,
-            radius = 0.08f + d.size * 0.2f,
-            size = d.size,
+            speed = d.speed * (1f + c.GaleSpeed(s)),
+            radius = 0.08f + d.size * c.AreaMultiplier * 0.2f,
+            size = d.size * c.AreaMultiplier,
             lifetime = d.range * 1.5f / Mathf.Max(0.1f, d.speed),
-            pierce = c.BonusPierce,
+            pierce = c.BonusPierce + d.pierce,
             color = d.color,
             flags = c.BonusFlags,
             motion = ShotMotion.Straight
         };
+        CastCtx x = CastCtx.Current;
+        if (x != null && x.sigil == s)
+        {
+            spec.ctx = x;
+            spec.stealth = x.stealth;
+            RuneEffect pierce = x.Get(RuneKind.Pierce);
+            if (pierce.level > 0)
+            {
+                spec.pierce += pierce.level == 1 ? 2 : pierce.level == 2 ? 4 : 999;
+                if (pierce.level >= 3) spec.pierceGain = 0.1f * pierce.strength;
+            }
+            RuneEffect seek = x.Get(RuneKind.Seek);
+            if (seek.level > 0)
+            {
+                spec.homing = seek.level == 1 ? 110f : seek.level == 2 ? 260f : 900f;
+                spec.homingDelay = 0.05f;
+                if (seek.level >= 2) spec.lifetime *= 1.5f;
+                spec.seekWeakest = seek.level >= 3;
+            }
+            RuneEffect split = x.Get(RuneKind.Split);
+            if (split.level > 0)
+            {
+                spec.splits = split.level + 1;
+                spec.splitPower = split.level == 1 ? 0.4f : split.level == 2 ? 0.5f : 0.6f;
+            }
+        }
+        RuneEffect bounce = c.RuneOf(s, RuneKind.Bounce);
+        if (bounce.level > 0)
+        {
+            spec.ricochets = RuneLibrary.BounceCount(bounce);
+            spec.ricochetGain = RuneLibrary.BounceGain(bounce);
+        }
+        return spec;
     }
     static void FireFan(Vector2 origin, Vector2 dir, int count, float spread, ShotSpec spec)
     {
@@ -463,11 +558,11 @@ public static class SigilCasts
         int best = -1; float bestSqr = range * range;
         for (int k = 0; k < EnemyView.Count; k++)
         {
-            if (k == skip || !EnemyView.IsAlive(k)) continue;
+            if (k == skip || !EnemyView.IsAlive(k) || EnemyView.List[k].IsProp) continue;
             if (Damage.IsLinked(EnemyView.List[k])) continue;
             float sqr = (EnemyView.Pos[k] - from).sqrMagnitude;
             if (sqr < bestSqr) { bestSqr = sqr; best = k; }
         }
         return best;
     }
-}
+}

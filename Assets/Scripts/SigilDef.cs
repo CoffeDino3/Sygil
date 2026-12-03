@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 public enum SigilKind
@@ -25,6 +26,12 @@ public class SigilDef
     public float buffDamage = 0f;
     public float buffCast = 0f;
     public float health = 0f;
+    public int pierce = 0;
+    public float fireRate = 1f;
+    public float reach = 1f;
+    public float knock = 1f;
+
+    public SigilDef Clone() { return (SigilDef)MemberwiseClone(); }
 }
 
 public static class SigilLibrary
@@ -109,11 +116,11 @@ public static class SigilLibrary
 
             new SigilDef { kind = SigilKind.Totem, name = "Totem",
                 description = "A stationary turret that shoots nearby foes",
-                damage=1f, cooldown = 10f, speed = 9f, duration = 9f, range = 7f, count = 2, size = 0.45f,
+                damage=1f, cooldown = 10f, speed = 9f, duration = 9f, range = 7f, count = 1, size = 0.45f,
                 color = new Color(1f, 0.78f, 0.4f) },
             new SigilDef { kind = SigilKind.Veil, name = "Veil",
                 description = "Leaves decoys that distract enemies",
-                cooldown = 9f, duration = 5f, count = 2,
+                cooldown = 9f, duration = 5f, count = 1,
                 color = new Color(0.75f, 0.65f, 1f) },
 
             new SigilDef { kind = SigilKind.Ward, name = "Ward",
@@ -147,10 +154,24 @@ public class SigilInstance
     public float timer;
     public Vector2 lastDropPos;
     public bool flip;
+    public readonly List<RuneItem> runes = new List<RuneItem>();
+    public float tempPower;
+    public RuneEffect[] fx;
+    public RuneEffect[] localFx;
+    public int charges;
+    public bool harvestPopping;
+    public float charge;
+    public int castCount;
+    public bool debtOwed, debtPending;
+    public float disabledUntil;
+    public float parasitePool, returnBuff, returnUntil;
+    public float nextShock, nextHunger, nextMagnet;
     public SigilInstance(SigilDef def)
     {
-        this.def = def;
+        this.def = def.Clone();
     }
 
-    public float LevelMul => 1f + 0.25f * (level - 1);
-}
+    public float LevelMul => 1f;
+    public float echoPower;
+    public int RuneSlots => 1 + (level + 1) / 2;
+}

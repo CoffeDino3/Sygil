@@ -54,6 +54,30 @@ ExportedObj/
 *.pdb.meta
 *.mdb.meta
 
+# Unity 6 solution & AI generated cache
+*.slnx
+/[Gg]enerated[Aa]ssets/
+/[Gg]enerated[Aa]ssets.meta
+
+# NuGetForUnity downloaded packages & docs
+/[Aa]ssets/[Pp]ackages/
+/[Aa]ssets/[Pp]ackages.meta
+/[Aa]ssets/[Nn]u[Gg]et/Editor/*.xml
+/[Aa]ssets/[Nn]u[Gg]et/Editor/*.xml.meta
+/[Aa]ssets/[Nn]u[Gg]et/README.pdf
+/[Aa]ssets/[Nn]u[Gg]et/README.pdf.meta
+
+# Rider / IDE caches
+.idea/
+*.DotSettings.user
+
+# Leaderboard exports if ever saved inside project
+leaderboard_*.txt
+leaderboard_*.csv
+leaderboard_*.xml
+leaderboard_*.json
+leaderboard_*.bin
+
 # Unity3D generated file on crash reports
 sysinfo.txt
 

@@ -6,7 +6,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
-public class SygilUI : MonoBehaviour
+public partial class SygilUI : MonoBehaviour
 {
     [Header("Optional: drop a TMP font asset here (e.g. Fredoka)")]
     [SerializeField] private TMP_FontAsset font;
@@ -40,7 +40,6 @@ public class SygilUI : MonoBehaviour
     Sprite cardSprite;
     Sprite smallSprite;
     Sprite circleSprite;
-    private readonly Dictionary<string, Sprite> glyphs = new Dictionary<string, Sprite>();
 
     private Image xpFill;
     Image hpFill;
@@ -48,7 +47,6 @@ public class SygilUI : MonoBehaviour
     TMP_Text levelText;
     TMP_Text hpText;
     private TMP_Text timerText;
-    private TMP_Text sigilListText;
     Image damageFlash;
     float xpGoal, hpGoal = 1f;
     private float xpShown, hpShown = 1f;
@@ -77,6 +75,7 @@ public class SygilUI : MonoBehaviour
 
     private readonly Dictionary<SigilKind, UpgradeOption> learnOptions = new Dictionary<SigilKind, UpgradeOption>();
     readonly Dictionary<SigilKind, UpgradeOption> upgradeOptions = new Dictionary<SigilKind, UpgradeOption>();
+    readonly Dictionary<RuneKind, UpgradeOption> runeOptions = new Dictionary<RuneKind, UpgradeOption>();
 
 
     Button refreshBtn, skipBtn;
@@ -100,6 +99,7 @@ public class SygilUI : MonoBehaviour
         EnsureEventSystem();
         RectTransform canvas = BuildCanvas();
         BuildHud(canvas);
+        BuildMenu(canvas);
         BuildLevelUp(canvas);
         BuildPool();
         BuildSigilOptions();
@@ -108,8 +108,7 @@ public class SygilUI : MonoBehaviour
         xp.OnXpChanged += HandleXp;
         xp.OnLevelUp += HandleLevelUp;
         health.OnHealthChanged += HandleHealth;
-        caster.OnSigilsChanged += RefreshSigilList;
-        RefreshSigilList();
+        caster.OnSigilsChanged += OnCasterChanged;
         lastHp = health.Current;
         hpGoal = hpShown = health.Current / health.Max;
         hpText.text = $"{Mathf.CeilToInt(health.Current)} / {Mathf.CeilToInt(health.Max)}";
@@ -124,8 +123,8 @@ public class SygilUI : MonoBehaviour
             xp.OnLevelUp -= HandleLevelUp;
         }
         if (health != null) health.OnHealthChanged -= HandleHealth;
-        if (caster != null) caster.OnSigilsChanged -= RefreshSigilList;
-        if (open) Time.timeScale = 1f;
+        if (caster != null) caster.OnSigilsChanged -= OnCasterChanged;
+        if (open || menuOpen) Time.timeScale = 1f;
     }
     private void HandleXp(int current, int needed)
     {
@@ -163,6 +162,7 @@ public class SygilUI : MonoBehaviour
 
         float dt = Time.unscaledDeltaTime;
         float k = 1f - Mathf.Exp(-12f * dt);
+        MenuUpdate(dt);
 
         xpShown = Mathf.Lerp(xpShown, xpGoal, k);
         hpShown = Mathf.Lerp(hpShown, hpGoal, k);
@@ -170,7 +170,7 @@ public class SygilUI : MonoBehaviour
         SetBar(hpFill, hpShown);
         flash = Mathf.MoveTowards(flash, 0f, dt * 1.6f);
         Color c = SygilPalette.Coral;
-        damageFlash.color = new Color(c.r, c.g, c.b, flash);
+        damageFlash.color = new Color(c.r, c.g, c.b, optFlash ? flash : 0f);
         punch = Mathf.MoveTowards(punch, 0f, dt * 2.5f);
         levelPill.localScale = Vector3.one * (1f + punch * 0.35f);
         overlay.alpha = Mathf.MoveTowards(overlay.alpha, open ? 1f : 0f, dt * 6f);
@@ -191,30 +191,34 @@ public class SygilUI : MonoBehaviour
 
     void BuildPool()
     {
-        pool.Add(new UpgradeOption("Sharper Bolts", "+20% damage", UpgradeKind.Stat,
-            () => caster.DamageMultiplier += 0.2f));
-        pool.Add(new UpgradeOption("Quick Fingers", "Cast 12% faster", UpgradeKind.Stat,
-            () => caster.CooldownMultiplier *= 0.88f));
-        pool.Add(new UpgradeOption("Light Feet", "+10% move speed", UpgradeKind.Stat,
-            () => mover.SpeedMultiplier += 0.1f));
-        pool.Add(new UpgradeOption("Long Stride", "+20% move speed", UpgradeKind.Stat,
-            () => mover.SpeedMultiplier += 0.2f));
-        pool.Add(new UpgradeOption("Heavy Hand", "+50% damage, but cast 15% slower", UpgradeKind.Stat,
-            () => { caster.DamageMultiplier += 0.5f; caster.CooldownMultiplier *= 1.15f; }));
-        pool.Add(new UpgradeOption("Frenzy", "Cast 25% faster, but -10% damage", UpgradeKind.Behavior,
-            () => { caster.CooldownMultiplier *= 0.75f; caster.DamageMultiplier = Mathf.Max(0.2f, caster.DamageMultiplier - 0.1f); }));
-        pool.Add(new UpgradeOption("Magnet Charm", "+1 pickup range", UpgradeKind.Trigger,
+        pool.Add(new UpgradeOption("Might", "+10% damage", UpgradeKind.Stat,
+            () => caster.DamageMultiplier += 0.1f));
+        pool.Add(new UpgradeOption("Fleet Foot", "+8% move speed", UpgradeKind.Stat,
+            () => mover.SpeedMultiplier += 0.08f));
+        pool.Add(new UpgradeOption("Magnet", "+1 pickup range", UpgradeKind.Stat,
             () => xp.AddPickupRange(1f)));
-        pool.Add(new UpgradeOption("Warm Tea", "Heal 3 HP", UpgradeKind.Element,
-            () => health.Heal(3f)));
-        pool.Add(new UpgradeOption("Second Wind", "Heal 6 HP", UpgradeKind.Element,
-            () => health.Heal(6f)));
-        pool.Add(new UpgradeOption("Piercing Thought", "Bolts pass through +1 enemy", UpgradeKind.Behavior,
-            () => caster.BonusPierce++));
-        pool.Add(new UpgradeOption("Ghost Bolt", "Pierce +2 enemies, but -10% damage", UpgradeKind.Behavior,
-            () => { caster.BonusPierce += 2; caster.DamageMultiplier = Mathf.Max(0.2f, caster.DamageMultiplier - 0.1f); }));
-        pool.Add(new UpgradeOption("Static Charge", "Bolts crackle with lightning, +15% damage", UpgradeKind.Element,
-            () => { caster.BonusFlags |= ShotFlags.Crackle; caster.DamageMultiplier += 0.15f; }));
+        pool.Add(new UpgradeOption("Vitality", "+3 max health, and heal 3", UpgradeKind.Stat,
+            () => health.AddMax(3f)));
+        pool.Add(new UpgradeOption("Mend", "Heal 4 health", UpgradeKind.Stat,
+            () => health.Heal(4f)));
+        pool.Add(new UpgradeOption("Regeneration", "Recover 0.2 health per second", UpgradeKind.Stat,
+            () => health.RegenPerSecond += 0.2f));
+
+        pool.Add(new UpgradeOption("Multicast", "+1 projectile or summon on every sigil that makes several", UpgradeKind.Ability,
+            () => caster.CountBonus++)
+        { weight = 1.1f });
+        pool.Add(new UpgradeOption("Wide Cast", "+12% size and area on every sigil", UpgradeKind.Ability,
+            () => caster.AreaMultiplier *= 1.12f)
+        { weight = 1.1f });
+        pool.Add(new UpgradeOption("Quick Cast", "Every sigil casts 8% faster", UpgradeKind.Ability,
+            () => caster.CooldownMultiplier *= 0.92f)
+        { weight = 1.1f });
+        pool.Add(new UpgradeOption("Overcharge", "+20% damage on every sigil", UpgradeKind.Ability,
+            () => caster.DamageMultiplier += 0.2f)
+        { weight = 1.1f });
+        pool.Add(new UpgradeOption("Piercing Shots", "Projectiles pass through one more enemy", UpgradeKind.Ability,
+            () => caster.BonusPierce++)
+        { weight = 1.1f });
     }
 
     private void ShowChoices()
@@ -242,10 +246,19 @@ public class SygilUI : MonoBehaviour
             else if (owned.level < SigilInstance.MaxLevel)
             {
                 UpgradeOption up = upgradeOptions[kind];
-                up.title = $"{owned.def.name} Lv {owned.level + 1}";
-                up.description = "+25% damage, casts 7% faster";
+                int next = owned.level + 1;
+                SigilUpgrade su = SigilUpgrades.Get(kind, next);
+                up.title = su != null ? su.title : $"{owned.def.name} Lv {next}";
+                up.description = $"{owned.def.name} Lv {next}: " + (su != null ? su.description : "stronger");
+                if (next == 3 || next == 5) up.description += "  Also gives +1 rune slot";
                 list.Add(up);
             }
+        }
+        foreach (RuneKind rk in System.Enum.GetValues(typeof(RuneKind)))
+        {
+            UpgradeOption ro = runeOptions[rk];
+            ro.description = RuneOfferText(rk);
+            list.Add(ro);
         }
         return list;
     }
@@ -257,26 +270,44 @@ public class SygilUI : MonoBehaviour
             SigilDef def = SigilLibrary.Get(kind);
             learnOptions[kind] = new UpgradeOption(def.name, def.description, UpgradeKind.Sigil,
                 () => caster.Learn(k))
-            { glyphKey = def.name };
+            { glyphKey = def.name, weight = 0.07f, label = "NEW SIGIL" };
             upgradeOptions[kind] = new UpgradeOption(def.name, "", UpgradeKind.Sigil,
                 () => caster.Upgrade(k))
-            { glyphKey = def.name };
+            { glyphKey = def.name, weight = 6f, label = "UPGRADE" };
 
             GlyphFor(def.name);
+        }
+        foreach (RuneKind rune in System.Enum.GetValues(typeof(RuneKind)))
+        {
+            RuneKind rk = rune;
+            RuneDef rd = RuneLibrary.Get(rk);
+            runeOptions[rk] = new UpgradeOption(rd.name + " Rune", rd.levels[0], UpgradeKind.Rune,
+                () => caster.AddRune(rk))
+            { glyphKey = rd.name, weight = 6.4f / RuneLibrary.KindCount, label = "RUNE" };
+            GlyphFor(rd.name);
         }
     }
 
 
-    private void RefreshSigilList()
+    static int PickWeighted(List<UpgradeOption> bag)
     {
-        if (sigilListText == null) return;
-
-        System.Text.StringBuilder sb = new System.Text.StringBuilder();
-        foreach (SigilInstance s in caster.Owned)
-            sb.AppendLine($"{s.def.name}  Lv {s.level}");
-        sigilListText.text = sb.ToString();
+        float total = 0f;
+        foreach (UpgradeOption o in bag) total += Mathf.Max(0.01f, o.weight);
+        float roll = Random.value * total;
+        for (int i = 0; i < bag.Count; i++)
+        {
+            roll -= Mathf.Max(0.01f, bag[i].weight);
+            if (roll <= 0f) return i;
+        }
+        return bag.Count - 1;
     }
 
+    string RuneOfferText(RuneKind kind)
+    {
+        string t = RuneLibrary.Get(kind).levels[0];
+        if (caster.HasRune(kind, 1)) t += "  You already have one, combine them into Lv 2";
+        return t;
+    }
 
     private void RollChoices(bool avoidShown)
     {
@@ -306,7 +337,7 @@ public class SygilUI : MonoBehaviour
                 continue;
             }
 
-            int r = Random.Range(0, bag.Count);
+            int r = PickWeighted(bag);
             UpgradeOption option = bag[r];
             bag.RemoveAt(r);
             shown.Add(option);
@@ -354,7 +385,7 @@ public class SygilUI : MonoBehaviour
             shown.Clear();
             overlay.interactable = false;
             overlay.blocksRaycasts = false;
-            Time.timeScale = 1f;
+            Time.timeScale = menuOpen ? 0f : 1f;
         }
     }
 
@@ -365,7 +396,7 @@ public class SygilUI : MonoBehaviour
         c.badge.color = accent;
         c.pill.color = accent;
         c.glyph.sprite = GlyphFor(string.IsNullOrEmpty(o.glyphKey) ? o.title : o.glyphKey);
-        c.kind.text = o.kind.ToString().ToUpper();
+        c.kind.text = string.IsNullOrEmpty(o.label) ? KindLabel(o.kind) : o.label;
         c.title.text = o.title;
         c.desc.text = o.description;
 
@@ -383,9 +414,9 @@ public class SygilUI : MonoBehaviour
     {
         if (refreshBtn == null) return;
         SetActionState(refreshBtn, refreshImg, refreshLabel, refreshCharges > 0,
-                       $"Refresh ({refreshCharges})", SygilPalette.Cream, Plum);
+                       $"Refresh x{refreshCharges}", SygilPalette.Cream, Plum);
         SetActionState(skipBtn, skipImg, skipLabel, skipCharges > 0,
-                       $"Skip ({skipCharges})", Dusk, SygilPalette.Cream);
+                       $"Skip x{skipCharges}", Dusk, SygilPalette.Cream);
     }
 
     private static void SetActionState(Button b, Image img, TMP_Text label, bool enabled,
@@ -416,6 +447,18 @@ public class SygilUI : MonoBehaviour
         }
         rt.localScale = Vector3.one;
     }
+    static string KindLabel(UpgradeKind kind)
+    {
+        switch (kind)
+        {
+            case UpgradeKind.Stat: return "GENERAL";
+            case UpgradeKind.Ability: return "ABILITY";
+            case UpgradeKind.Sigil: return "SIGIL";
+            case UpgradeKind.Rune: return "RUNE";
+            default: return kind.ToString().ToUpper();
+        }
+    }
+
     static float EaseOutBack(float x)
     {
         const float c1 = 1.70158f;
@@ -484,12 +527,9 @@ public class SygilUI : MonoBehaviour
         Place(levelPill, new Vector2(0f, 1f), new Vector2(0.5f, 0.5f), new Vector2(120f, -169f), new Vector2(160f, 46f));
         levelText = NewText("LevelText", levelPill, "Lv 1", 30, Plum, TextAlignmentOptions.Center, true);
         Stretch(levelText.rectTransform);
-        Color dimCream = SygilPalette.Cream;
-        dimCream.a = 0.8f;
-        sigilListText = NewText("SigilList", hud, "", 28, dimCream, TextAlignmentOptions.TopLeft, false);
-        Place(sigilListText.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(40f, -215f), new Vector2(520f, 420f));
         timerText = NewText("Timer", hud, "0:00", 36, SygilPalette.Cream, TextAlignmentOptions.MidlineRight, true);
         Place(timerText.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 0.5f), new Vector2(-40f, -111f), new Vector2(220f, 40f));
+        BuildMenuButton(hud);
     }
 
     void BuildLevelUp(RectTransform canvas)
@@ -712,98 +752,6 @@ public class SygilUI : MonoBehaviour
 
     private Sprite GlyphFor(string key)
     {
-        if (!glyphs.TryGetValue(key, out Sprite sprite))
-        {
-            sprite = MakeGlyph(StableHash(key));
-            glyphs[key] = sprite;
-        }
-        return sprite;
+        return Markings.Get(key);
     }
-
-    static int StableHash(string s)
-    {
-        unchecked
-        {
-            int h = (int)2166136261;
-            foreach (char ch in s)
-            {
-                h ^= ch;
-                h *= 16777619;
-            }
-            return h;
-        }
-    }
-
-    static Sprite MakeGlyph(int seed)
-    {
-        const int size = 96;
-        System.Random rng = new System.Random(seed);
-
-        Vector2[] lattice = new Vector2[9];
-        for (int gy = 0; gy < 3; gy++)
-            for (int gx = 0; gx < 3; gx++)
-                lattice[gy * 3 + gx] = new Vector2(0.2f + gx * 0.3f, 0.2f + gy * 0.3f);
-
-        int want = 3 + rng.Next(3);
-        List<Vector4> segs = new List<Vector4>();
-        List<Vector2> ends = new List<Vector2>();
-
-        for (int guard = 0; segs.Count < want && guard < 60; guard++)
-        {
-            bool fresh = ends.Count == 0 || rng.NextDouble() < 0.25;
-            Vector2 a = fresh ? lattice[rng.Next(9)] : ends[rng.Next(ends.Count)];
-            Vector2 b = lattice[rng.Next(9)];
-
-            if ((a - b).sqrMagnitude < 0.05f) continue;
-            if (HasSegment(segs, a, b)) continue;
-
-            segs.Add(new Vector4(a.x, a.y, b.x, b.y));
-            ends.Add(a);
-            ends.Add(b);
-        }
-        const float halfThick = 0.036f;
-        Color32[] px = new Color32[size * size];
-
-
-        for (int y = 0; y < size; y++)
-        {
-            for (int x = 0; x < size; x++)
-            {
-                Vector2 p = new Vector2((x + 0.5f) / size, (y + 0.5f) / size);
-                float d = float.MaxValue;
-                for (int s = 0; s < segs.Count; s++)
-                    d = Mathf.Min(d, DistToSegment(p, segs[s]));
-                float signed = d - halfThick;
-                byte alpha = (byte)(Mathf.Clamp01(0.5f - signed * size) * 255f);
-                px[y * size + x] = new Color32(255, 255, 255, alpha);
-            }
-        }
-        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
-        tex.filterMode = FilterMode.Bilinear;
-        tex.wrapMode = TextureWrapMode.Clamp;
-        tex.SetPixels32(px);
-        tex.Apply();
-
-        return Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
-    }
-
-    static bool HasSegment(List<Vector4> segs, Vector2 a, Vector2 b)
-    {
-        foreach (Vector4 s in segs)
-        {
-            Vector2 p = new Vector2(s.x, s.y);
-            Vector2 q = new Vector2(s.z, s.w);
-            if ((p == a && q == b) || (p == b && q == a)) return true;
-        }
-        return false;
-    }
-
-    private static float DistToSegment(Vector2 p, Vector4 seg)
-    {
-        Vector2 a = new Vector2(seg.x, seg.y);
-        Vector2 b = new Vector2(seg.z, seg.w);
-        Vector2 ab = b - a;
-        float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / Mathf.Max(ab.sqrMagnitude, 1e-6f));
-        return Vector2.Distance(p, a + ab * t);
-    }
-}
+}

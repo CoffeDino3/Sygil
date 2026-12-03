@@ -25,7 +25,11 @@ public class ShotSystem : MonoBehaviour
         public float trailTimer, size;
         public Vector2 pos, vel, dir, aim;
         public float radius, damage, life, age, speed, length, outTime, homing, homingDelay, fxTimer;
-        public int pierceLeft, pierceMax;
+        public int pierceLeft, pierceMax, ricochetsLeft;
+        public float ricochetGain;
+        public CastCtx ctx;
+        public int splits, splitDepth; public float splitPower, pierceGain;
+        public bool seekWeakest, stealth, hasHit;
         public bool crackle, returning;
         public ShotMotion motion;
         public Color color;
@@ -79,18 +83,24 @@ public class ShotSystem : MonoBehaviour
         s.motion = spec.motion; s.length = spec.length;
         s.outTime = spec.outTime; s.homing = spec.homing;
         s.homingDelay = spec.homingDelay; s.aim = spec.aim;
-        s.color = spec.color; s.returning = false;
+        Color tinted = (spec.ctx ?? CastCtx.Current) != null ? (spec.ctx ?? CastCtx.Current).Tinted(spec.color) : spec.color;
+        s.color = tinted; s.returning = false;
         s.burstRadius = spec.burstRadius; s.burstDamage = spec.burstDamage;
         s.craterLife = spec.craterLife; s.craterTick = spec.craterTick;
         s.craterDamage = spec.craterDamage;
+        s.ricochetsLeft = spec.ricochets; s.ricochetGain = spec.ricochetGain;
+        s.ctx = spec.ctx ?? CastCtx.Current;
+        s.splits = spec.splits; s.splitPower = spec.splitPower; s.splitDepth = spec.splitDepth;
+        s.pierceGain = spec.pierceGain; s.seekWeakest = spec.seekWeakest; s.stealth = spec.stealth; s.hasHit = false;
         s.hit.Clear();
+        if (spec.ignore != null) s.hit.Add(spec.ignore);
         s.crackle = (spec.flags & ShotFlags.Crackle) != 0;
         s.fxTimer = 0f;
 
         float angle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
         s.tf.SetPositionAndRotation(new Vector3(origin.x, origin.y, 0f), Quaternion.Euler(0f, 0f, angle));
         if (spec.motion == ShotMotion.Lance)
-            s.tf.localScale = new Vector3(0.8f, 0.8f, 1f);
+            s.tf.localScale = new Vector3(0.8f, 0.8f, 1f) * Mathf.Max(1f, spec.size / 0.5f);
         else if (spec.motion == ShotMotion.Boomerang)
             s.tf.localScale = Vector3.one * (spec.size * 1.25f);
         else
@@ -104,13 +114,13 @@ public class ShotSystem : MonoBehaviour
         else
             s.sr.sprite = ProcSprites.Bolt;
 
-        s.sr.color = spec.color;
+        s.sr.color = spec.stealth ? new Color(tinted.r, tinted.g, tinted.b, 0.18f) : tinted;
         s.sr.sharedMaterial = ProcSprites.GlowMaterial ?? ProcSprites.Material;
         s.sr.flipX = s.sr.flipY = false;
         s.source = spec.source; s.size = spec.size; s.trailTimer = 0f;
         s.core.sprite = s.sr.sprite;
         s.core.sharedMaterial = s.sr.sharedMaterial;
-        s.core.color = SigilVfxSystem.Tint(Color.Lerp(spec.color, Color.white, 0.75f), 0.8f);
+        s.core.color = SigilVfxSystem.Tint(Color.Lerp(tinted, Color.white, CastCtx.CoreWhite((spec.ctx ?? CastCtx.Current) != null ? (spec.ctx ?? CastCtx.Current).runeTintAmount : 0f)), 0.8f);
         s.core.transform.localPosition = Vector3.zero;
         s.core.transform.localRotation = Quaternion.identity;
         s.core.transform.localScale = (spec.motion == ShotMotion.Lance) ? new Vector3(0.9f, 0.4f, 1f) : new Vector3(0.8f, 0.4f, 1f);
@@ -120,6 +130,7 @@ public class ShotSystem : MonoBehaviour
 
         s.tf.gameObject.SetActive(true);
         live.Add(s);
+        s.core.enabled = !spec.stealth;
         SigilVfxSystem.Instance.Cast(origin, spec.color, spec.motion == ShotMotion.Lance ? 0.7f : 0.35f);
     }
     private void Update()
@@ -134,6 +145,7 @@ public class ShotSystem : MonoBehaviour
             s.age += dt;
             s.life -= dt;
             bool dead = s.life <= 0f;
+            CastCtx.Current = s.ctx;
 
 
             switch (s.motion)
@@ -177,7 +189,14 @@ public class ShotSystem : MonoBehaviour
             { s.pos = s.aim; dead = true; }
 
             if (!dead && s.motion != ShotMotion.Comet) dead = CheckHits(s);
-            if (dead) { if (s.burstRadius > 0f) Explode(s); Release(i); continue; }
+            if (dead)
+            {
+                if (s.burstRadius > 0f) Explode(s);
+                if (s.ctx != null && s.motion != ShotMotion.Lance && s.ctx.Lv(RuneKind.Volatile) > 0 && s.source != (SigilKind)(-1))
+                    RuneEngine.Explode(s.ctx, s.pos, s.damage, s.ctx.Lv(RuneKind.Volatile));
+                CastCtx.Current = null;
+                Release(i); continue;
+            }
 
             Vector2 drawPos = s.pos;
             s.tf.position = new Vector3(drawPos.x, drawPos.y, 0f);
@@ -187,7 +206,7 @@ public class ShotSystem : MonoBehaviour
                 s.tf.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(s.dir.y, s.dir.x) * Mathf.Rad2Deg);
 
             s.trailTimer -= dt;
-            if (s.trailTimer <= 0f)
+            if (s.trailTimer <= 0f && !s.stealth)
             {
                 s.trailTimer = SigilVfxSystem.Instance.TrailInterval;
                 float a = Mathf.Atan2(s.vel.y, s.vel.x) * Mathf.Rad2Deg;
@@ -205,7 +224,7 @@ public class ShotSystem : MonoBehaviour
                             Vector2.one * 0.18f, Vector2.zero, 45f, 60f, s.color, 0.3f, Vector2.up * 0.5f);
                 }
             }
-            s.core.color = SigilVfxSystem.Tint(Color.Lerp(s.color, Color.white, 0.75f),
+            s.core.color = SigilVfxSystem.Tint(Color.Lerp(s.color, Color.white, CastCtx.CoreWhite(s.ctx != null ? s.ctx.runeTintAmount : 0f)),
                 0.65f + 0.15f * Mathf.Sin(s.age * 25f));
 
 
@@ -220,6 +239,7 @@ public class ShotSystem : MonoBehaviour
                 }
             }
         }
+        CastCtx.Current = null;
     }
 
     bool CheckHits(Shot s)
@@ -238,15 +258,64 @@ public class ShotSystem : MonoBehaviour
             s.hit.Add(target);
             SigilVfxSystem.Instance.Impact(EnemyView.Pos[k], s.color, 0.3f);
             Damage.Hit(target, s.damage);
-            if (s.pierceLeft <= 0) return true;
+            if (!s.hasHit) { s.hasHit = true; if (s.splits > 0 && s.motion == ShotMotion.Straight) SplitShot(s, target); }
+            if (s.pierceGain > 0f) s.damage *= 1f + s.pierceGain;
+            if (s.pierceLeft <= 0)
+            {
+                if (s.ricochetsLeft > 0 && s.motion == ShotMotion.Straight && Ricochet(s)) return false;
+                return true;
+            }
             s.pierceLeft--;
         }
         return false;
     }
 
+    bool Ricochet(Shot s)
+    {
+        int best = -1;
+        float bestSqr = 64f;
+        for (int k = 0; k < EnemyView.Count; k++)
+        {
+            if (!EnemyView.IsAlive(k) || s.hit.Contains(EnemyView.List[k])) continue;
+            float d = (EnemyView.Pos[k] - s.pos).sqrMagnitude;
+            if (d < bestSqr) { bestSqr = d; best = k; }
+        }
+        if (best < 0) return false;
+        Vector2 dir = (EnemyView.Pos[best] - s.pos).normalized;
+        s.dir = dir;
+        s.vel = dir * s.speed;
+        s.damage *= 1f + s.ricochetGain;
+        s.ricochetsLeft--;
+        s.life = Mathf.Max(s.life, 1.2f);
+        s.tf.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
+        SigilVfxSystem.Instance.Impact(s.pos, Color.Lerp(s.color, Color.white, 0.5f), 0.45f);
+        return true;
+    }
+
+    void SplitShot(Shot s, EnemyChase hitTarget)
+    {
+        int n = s.splits;
+        ShotSpec child = new ShotSpec
+        {
+            source = s.source, damage = s.damage * s.splitPower, speed = s.speed,
+            radius = s.radius * 0.7f, size = s.size * 0.65f, lifetime = 0.9f,
+            pierce = 0, color = s.color, motion = ShotMotion.Straight, round = true,
+            ctx = s.ctx, ignore = hitTarget, stealth = s.stealth,
+            homing = s.homing, homingDelay = s.homingDelay,
+            splits = (s.splitDepth == 0 && s.ctx != null && s.ctx.Lv(RuneKind.Split) >= 3) ? n : 0,
+            splitPower = s.splitPower, splitDepth = s.splitDepth + 1
+        };
+        float baseAngle = Mathf.Atan2(s.dir.y, s.dir.x) * Mathf.Rad2Deg;
+        for (int i = 0; i < n; i++)
+        {
+            float a = (baseAngle + Mathf.Lerp(-60f, 60f, n == 1 ? 0.5f : i / (float)(n - 1))) * Mathf.Deg2Rad;
+            Fire(s.pos, new Vector2(Mathf.Cos(a), Mathf.Sin(a)), child);
+        }
+    }
+
     private void Steer(Shot s, float dt)
     {
-        int target = EnemyView.Nearest(s.pos, 12f);
+        int target = s.seekWeakest ? EnemyView.Weakest(s.pos, 12f) : EnemyView.Nearest(s.pos, 12f);
         if (target < 0) return;
         Vector2 want = EnemyView.Pos[target] - s.pos;
         float cur = Mathf.Atan2(s.vel.y, s.vel.x) * Mathf.Rad2Deg;
@@ -285,4 +354,4 @@ public class ShotSystem : MonoBehaviour
         float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / Mathf.Max(ab.sqrMagnitude, 1e-6f));
         return (p - (a + ab * t)).sqrMagnitude;
     }
-}
+}

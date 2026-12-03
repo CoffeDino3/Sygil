@@ -35,6 +35,8 @@ public struct ZoneSpec
     public float auraDamage, auraCast;
     public float walkSpeed, seekRange, leash, contactDamage, contactEvery;
     public float health;
+    public CastCtx ctx;
+    public float visualScale;
 }
 public class ZoneSystem : MonoBehaviour
 {
@@ -114,6 +116,9 @@ public class ZoneSystem : MonoBehaviour
     {
         if (live.Count >= MaxZones) return false;
         Zone z = free.Count > 0 ? free.Pop() : CreateZone();
+        if (spec.ctx == null) spec.ctx = CastCtx.Current;
+        if (spec.visualScale <= 0f) spec.visualScale = SigilCaster.Instance != null ? SigilCaster.Instance.AreaMultiplier : 1f;
+        if (spec.ctx != null && spec.ctx.hasOrigin) spec.followOwner = false;
         z.spec = spec;
         z.seedHost = null; z.attached = false; z.fuseAge = 0f;
         z.launchPos = spec.pos; z.seedOffset = Vector2.zero;
@@ -200,6 +205,7 @@ public class ZoneSystem : MonoBehaviour
         {
             Zone z = live[i];
             ref ZoneSpec sp = ref z.spec;
+            CastCtx.Current = sp.ctx;
             z.age += dt;
             bool end = false;
             if (sp.style == ZoneStyle.Seed)
@@ -318,6 +324,7 @@ public class ZoneSystem : MonoBehaviour
             if (end) { Release(i); continue; }
             Draw(z, r, t);
         }
+        CastCtx.Current = null;
     }
     static bool SeedTargetAlive(EnemyChase target)
     { return target != null && target.isActiveAndEnabled && target.Health != null && target.Health.Current > 0f; }
@@ -509,6 +516,8 @@ public class ZoneSystem : MonoBehaviour
     void Release(int index)
     {
         Zone z = live[index];
+        if (z.spec.ctx != null && z.spec.style != ZoneStyle.Flash && z.spec.ctx.Lv(RuneKind.Volatile) > 0 && z.spec.source != (SigilKind)(-1))
+            RuneEngine.Explode(z.spec.ctx, z.spec.pos, z.spec.ctx.baseDamage, z.spec.ctx.Lv(RuneKind.Volatile));
         if (z.spec.style == ZoneStyle.Tether) Damage.Unlink(z.spec.linkA, z.spec.linkB);
         z.tf.gameObject.SetActive(false);
         free.Push(z);
@@ -609,7 +618,7 @@ public class ZoneSystem : MonoBehaviour
                     float angle = Mathf.Lerp(sp.sweepFrom, sp.sweepTo, t);
                     Vector2 handPos = sp.pos + Rotate(Vector2.right, angle) * 0.5f;
                     z.tf.position = new Vector3(handPos.x, handPos.y, 0f);
-                    const float swordScale = 0.85f;
+                    float swordScale = 0.85f * Mathf.Max(1f, sp.visualScale);
                     Show(z.mark, ProcSprites.Sabre ?? ProcSprites.Arc,
                         swordScale, swordScale, angle, Alpha(Color.white, Mathf.Clamp01(left / 0.08f)));
                     Show(z.accent, ProcSprites.Sabre ?? ProcSprites.Arc,
@@ -789,7 +798,30 @@ public class ZoneSystem : MonoBehaviour
                     break;
                 }
         }
+        ApplyModelLook(z);
     }
+    void ApplyModelLook(Zone z)
+    {
+        ZoneSpec sp = z.spec;
+        float vs = sp.visualScale;
+        bool scale = vs > 1.001f && (sp.style == ZoneStyle.Totem || sp.style == ZoneStyle.Familiar || sp.style == ZoneStyle.Decoy ||
+                     sp.style == ZoneStyle.Bug || sp.style == ZoneStyle.Mine || sp.style == ZoneStyle.Seed);
+        bool tint = sp.ctx != null && sp.ctx.runeTintAmount > 0f && sp.style != ZoneStyle.Flash;
+        if (!scale && !tint) return;
+        SpriteRenderer[] all = { z.fill, z.edge, z.mark, z.accent, z.detail };
+        foreach (SpriteRenderer sr in all)
+        {
+            if (!sr.enabled) continue;
+            if (scale)
+            {
+                Vector3 ls = sr.transform.localScale;
+                sr.transform.localScale = new Vector3(ls.x * vs, ls.y * vs, 1f);
+                sr.transform.localPosition *= vs;
+            }
+            if (tint) sr.color = sp.ctx.Tinted(sr.color);
+        }
+    }
+
     static void Show(SpriteRenderer sr, Sprite sprite, float scaleX, float scaleY, float rotation, Color color)
     {
         sr.sprite = sprite; sr.color = color; sr.enabled = true;
@@ -806,4 +838,4 @@ public class ZoneSystem : MonoBehaviour
         float cos = Mathf.Cos(rad); float sin = Mathf.Sin(rad);
         return new Vector2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
     }
-}
+}

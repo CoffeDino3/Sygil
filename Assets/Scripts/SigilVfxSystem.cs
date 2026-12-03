@@ -17,6 +17,7 @@ public class SigilVfxSystem : MonoBehaviour
     [SerializeField] int prewarm = 96;
     [SerializeField] float trailInterval = 0.065f;
     public float TrailInterval => trailInterval;
+    public static bool Muted;
     public int LiveCount => live.Count;
     public int Capacity => maxElements;
 
@@ -58,7 +59,7 @@ public class SigilVfxSystem : MonoBehaviour
     public void Emit(Sprite sprite, Vector2 pos, Vector2 startScale, Vector2 endScale,
         float rotation, float spin, Color color, float life, Vector2 velocity, int order = 12)
     {
-        if (live.Count >= maxElements || sprite == null || life <= 0f) return;
+        if (Muted || live.Count >= maxElements || sprite == null || life <= 0f) return;
         Element e = free.Count > 0 ? free.Pop() : CreateElement();
         e.pos = pos; e.velocity = velocity; e.startScale = startScale; e.endScale = endScale;
         e.rotation = rotation; e.spin = spin; e.color = color; e.life = life; e.age = 0f;
@@ -69,6 +70,13 @@ public class SigilVfxSystem : MonoBehaviour
         e.tf.localScale = new Vector3(startScale.x, startScale.y, 1f);
         e.tf.gameObject.SetActive(true);
         live.Add(e);
+    }
+
+    public void RuneGlyph(Vector2 pos, RuneKind kind, float scale)
+    {
+        RuneDef d = RuneLibrary.Get(kind);
+        Emit(Markings.Get(d.name), pos, Vector2.one * scale * 0.6f, Vector2.one * scale, 0f, 0f,
+             Tint(d.color, 0.95f), 0.75f, new Vector2(0f, 1.1f), 14);
     }
 
     public void Cast(Vector2 pos, Color color, float radius = 0.5f)
@@ -143,4 +151,4 @@ public class SigilVfxSystem : MonoBehaviour
         instance = null;
         ProcSprites.Release();
     }
-}
+}

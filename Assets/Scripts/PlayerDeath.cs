@@ -16,6 +16,7 @@ public class PlayerDeath : MonoBehaviour
     void HandleDeath()
     {
         Debug.Log("Game over");
+        RunRecorder.EndRun("died");
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 }
